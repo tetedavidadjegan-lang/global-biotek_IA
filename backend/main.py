@@ -48,6 +48,10 @@ def init_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(user_id) REFERENCES users(id)
         )""")
+        # Migration automatique si la colonne thematique manque
+        cols = [col[1] for col in conn.execute("PRAGMA table_info(messages)").fetchall()]
+        if "thematique" not in cols:
+            conn.execute("ALTER TABLE messages ADD COLUMN thematique TEXT")
         conn.execute("""CREATE TABLE IF NOT EXISTS thematiques (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nom TEXT NOT NULL UNIQUE,
@@ -144,9 +148,28 @@ def login(data: LoginIn):
         raise HTTPException(status_code=401, detail="Téléphone ou mot de passe incorrect.")
     return {"message": "Connexion réussie.", "access_token": create_access_token(str(user["id"])), "token_type": "bearer"}
 
+MAX_QUESTIONS_PER_DAY = int(os.getenv("MAX_QUESTIONS_PER_DAY", "10"))
+
+def get_user_question_count_today(user_id: int) -> int:
+    """Compte le nombre de questions posées par l'utilisateur aujourd'hui."""
+    with connect_db() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) as total FROM messages WHERE user_id=? AND role='user' AND date(created_at) = date('now')",
+            (user_id,)
+        ).fetchone()
+        return row["total"] if row else 0
+
 @app.get("/api/auth/me")
 def me(user=Depends(current_user)):
-    return {"id": user["id"], "nom": user["nom"], "telephone": user["telephone"]}
+    count = get_user_question_count_today(user["id"])
+    return {
+        "id": user["id"],
+        "nom": user["nom"],
+        "telephone": user["telephone"],
+        "questions_today": count,
+        "max_questions_per_day": MAX_QUESTIONS_PER_DAY,
+        "questions_remaining": max(0, MAX_QUESTIONS_PER_DAY - count),
+    }
 
 @app.get("/api/thematiques")
 def list_thematiques():
@@ -186,6 +209,15 @@ async def chat(data: ChatIn, user=Depends(current_user)):
     thematique = (data.thematique or "").strip() or None
     if not question:
         raise HTTPException(status_code=422, detail="Écrivez une question.")
+
+    # Vérification de la limite de questions par jour
+    count_today = get_user_question_count_today(user["id"])
+    if count_today >= MAX_QUESTIONS_PER_DAY:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Limite atteinte : vous avez atteint le maximum de {MAX_QUESTIONS_PER_DAY} questions autorisées par jour. Revenez demain !",
+        )
+
     with connect_db() as conn:
         rows = conn.execute(
             "SELECT role, content FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 8",
@@ -200,7 +232,15 @@ async def chat(data: ChatIn, user=Depends(current_user)):
     with connect_db() as conn:
         conn.execute("INSERT INTO messages(user_id, role, content, thematique) VALUES(?,?,?,?)",
                      (user["id"], "assistant", answer, thematique))
-    return {"answer": answer, "thematique": thematique}
+
+    new_count = count_today + 1
+    return {
+        "answer": answer,
+        "thematique": thematique,
+        "questions_today": new_count,
+        "questions_remaining": max(0, MAX_QUESTIONS_PER_DAY - new_count),
+        "max_questions_per_day": MAX_QUESTIONS_PER_DAY,
+    }
 
 if __name__ == "__main__":
     import uvicorn

@@ -113,6 +113,22 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
 .hidden { display: none !important; }
 .small { font-size: .875rem; color: #64748b; margin-top: 6px; }
 .mt-8 { margin-top: 8px; }
+.quota-pill {
+  display: inline-block;
+  background: rgba(16,185,143,0.15);
+  border: 1px solid rgba(16,185,143,0.3);
+  color: #4ade80;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: .8rem;
+  margin-top: 6px;
+  font-weight: 500;
+}
+.quota-pill.limit {
+  background: rgba(239,68,68,0.15);
+  border-color: rgba(239,68,68,0.3);
+  color: #f87171;
+}
 .typing { display: flex; gap: 5px; align-items: center; padding: 14px 18px; }
 .typing span { width: 8px; height: 8px; background: #10b981; border-radius: 50%; animation: bounce 1.2s infinite; display: block; }
 .typing span:nth-child(2) { animation-delay: .2s; }
@@ -127,7 +143,7 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
   <header>
     <div class="header-inner">
       <h1>Conseiller Médical <span>Global Biotek</span></h1>
-      <p>Assistant d'information générale sur la santé &middot; Réponses en français &middot; Confidentiel</p>
+      <p>Assistant d'information générale sur la santé &middot; Réponses en français &middot; Confidentiel (limité à 10 questions/jour)</p>
     </div>
   </header>
 
@@ -195,7 +211,7 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
   <div class="panel">
     <h2>Posez votre question</h2>
     <div id="chatlog" aria-live="polite">
-      <div class="msg assistant">Bonjour ! Choisissez une thématique ci-dessus puis posez votre question. Je fournis des informations générales sur la santé et ne remplace pas un professionnel de santé.</div>
+      <div class="msg assistant">Bonjour ! Choisissez une thématique ci-dessus puis posez votre question. Je fournis des informations générales sur la santé et ne remplace pas un professionnel de santé. (Limite : 10 questions/jour)</div>
     </div>
     <form id="chat-form">
       <div class="form-group">
@@ -211,13 +227,15 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
     </div>
   </div>
 
-  <footer>Global Biotek &mdash; Prototype éducatif &mdash; Les réponses automatiques nécessitent une clé d'API côté serveur.</footer>
+  <footer>Global Biotek &mdash; Prototype éducatif &mdash; Limite de 10 questions par utilisateur et par jour.</footer>
 </div>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
 let token = sessionStorage.getItem("gb_token") || "";
 let selectedTheme = { nom: "", icone: "" };
+let userQuota = { remaining: 10, totalToday: 0, max: 10 };
+
 function setStatus(el, msg, mode) {
   mode = mode || "error";
   el.textContent = msg;
@@ -296,15 +314,26 @@ function showAuthForm(mode) {
   if (mode === "register") $("#show-register").classList.add("active");
   if (mode === "login") $("#show-login").classList.add("active");
 }
-function updateSession(name) {
-  name = name || "";
+function updateSession(info) {
+  const name = (typeof info === "object" ? info.nom : info) || "";
+  if (typeof info === "object" && typeof info.questions_remaining === "number") {
+    userQuota.remaining = info.questions_remaining;
+    userQuota.totalToday = info.questions_today;
+    userQuota.max = info.max_questions_per_day || 10;
+  }
   const loggedIn = Boolean(token);
   $("#logout").classList.toggle("hidden", !loggedIn);
   $("#show-register").classList.toggle("hidden", loggedIn);
   $("#show-login").classList.toggle("hidden", loggedIn);
   $("#register-form").classList.add("hidden");
   $("#login-form").classList.add("hidden");
-  $("#account-label").textContent = loggedIn ? ("Connecté" + (name ? " : " + name : "") + ". Vous pouvez poser vos questions.") : "Connectez-vous pour accéder au conseiller médical.";
+  if (loggedIn) {
+    let label = "Connecté" + (name ? " : " + name : "");
+    label += ` • Quota : ${userQuota.totalToday}/${userQuota.max} question(s) aujourd'hui (${userQuota.remaining} restante(s))`;
+    $("#account-label").textContent = label;
+  } else {
+    $("#account-label").textContent = "Connectez-vous pour accéder au conseiller médical (limité à 10 questions/jour).";
+  }
 }
 $("#show-register").addEventListener("click", function() { showAuthForm("register"); });
 $("#show-login").addEventListener("click", function() { showAuthForm("login"); });
@@ -333,7 +362,7 @@ $("#login-form").addEventListener("submit", async function(e) {
 });
 async function loadMe() {
   if (!token) return;
-  try { const me = await api("/api/auth/me"); updateSession(me.nom); }
+  try { const me = await api("/api/auth/me"); updateSession(me); }
   catch (_) { token = ""; sessionStorage.removeItem("gb_token"); updateSession(); }
 }
 function addMessage(role, content, themLabel) {
@@ -376,7 +405,12 @@ $("#chat-form").addEventListener("submit", async function(e) {
     const data = await api("/api/chat", { method: "POST", body: JSON.stringify(payload) });
     hideTyping();
     addMessage("assistant", data.answer || "Aucune réponse reçue.", themLabel);
-    setStatus($("#chat-status"), "Réponse reçue.", "ok");
+    if (data.questions_remaining !== undefined) {
+      setStatus($("#chat-status"), `Réponse reçue (${data.questions_remaining} question(s) restante(s) aujourd'hui).`, "ok");
+      await loadMe();
+    } else {
+      setStatus($("#chat-status"), "Réponse reçue.", "ok");
+    }
   } catch (err) { hideTyping(); setStatus($("#chat-status"), err.message); }
   finally { $("#send-button").disabled = false; $("#send-button").textContent = "Envoyer ma question"; }
 });
