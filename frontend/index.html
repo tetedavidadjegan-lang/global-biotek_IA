@@ -71,28 +71,6 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; padd
 .status.ok { color: #4ade80; }
 .status.info { color: #60a5fa; }
 .themes-hint { font-size: .875rem; color: #94a3b8; margin-bottom: 14px; }
-.themes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px,1fr)); gap: 10px; margin-bottom: 16px; }
-.theme-card {
-  background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.1);
-  border-radius: 14px; padding: 14px 10px; cursor: pointer;
-  transition: all .22s; text-align: center; user-select: none;
-}
-.theme-card:hover { background: rgba(16,185,143,0.1); border-color: rgba(16,185,143,0.4); transform: translateY(-2px); }
-.theme-card.selected { background: rgba(16,185,143,0.18); border-color: #10b981; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
-.theme-icon { font-size: 1.55rem; margin-bottom: 6px; display: block; }
-.theme-nom { font-size: .76rem; font-weight: 600; color: #cbd5e1; line-height: 1.35; }
-.theme-card.selected .theme-nom { color: #4ade80; }
-.theme-custom-row { display: flex; gap: 10px; align-items: flex-end; margin-top: 4px; }
-.theme-custom-row input { flex: 1; margin-bottom: 0; }
-.theme-custom-row button { flex-shrink: 0; width: auto; padding: 12px 18px; }
-.theme-badge {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: rgba(16,185,143,0.15); border: 1px solid rgba(16,185,143,0.3);
-  border-radius: 20px; padding: 4px 12px; font-size: .82rem;
-  color: #4ade80; font-weight: 500; margin-bottom: 14px;
-}
-.theme-badge .clear-theme { cursor: pointer; color: #94a3b8; font-size: .8rem; background: none; border: none; width: auto; transition: color .15s; padding: 0 2px; }
-.theme-badge .clear-theme:hover { color: #f87171; }
 .divider { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 18px 0; }
 #chatlog {
   display: flex; flex-direction: column; gap: 14px;
@@ -189,29 +167,9 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
   </div>
 
   <div class="panel">
-    <h2>Domaine de santé</h2>
-    <p class="themes-hint">Sélectionnez une thématique pour orienter les réponses, ou saisissez la vôtre.</p>
-    <div id="theme-active" class="hidden">
-      <div class="theme-badge">
-        <span id="theme-active-icon"></span>
-        <span id="theme-active-nom"></span>
-        <button class="clear-theme" id="clear-theme" title="Effacer">✕</button>
-      </div>
-    </div>
-    <div class="themes-grid" id="themes-grid"></div>
-    <hr class="divider">
-    <label for="theme-custom-input" style="color:#94a3b8;font-size:.85rem;margin-bottom:8px;display:block;">Ou écrivez votre propre thématique :</label>
-    <div class="theme-custom-row">
-      <input id="theme-custom-input" type="text" maxlength="120" placeholder="Ex : Rhumatologie, Ophtalmologie, Gériatrie…">
-      <button type="button" class="btn-secondary" id="theme-custom-btn">Appliquer</button>
-    </div>
-    <p id="theme-status" class="status info mt-8" role="status"></p>
-  </div>
-
-  <div class="panel">
     <h2>Posez votre question</h2>
     <div id="chatlog" aria-live="polite">
-      <div class="msg assistant">Bonjour ! Choisissez une thématique ci-dessus puis posez votre question. Je fournis des informations générales sur la santé et ne remplace pas un professionnel de santé. (Limite : 10 questions/jour)</div>
+      <div class="msg assistant">Bonjour ! Posez-moi une question concernant la médecine ou la santé. Je fournis des informations générales et ne remplace pas un professionnel de santé. (Limite : 10 questions/jour)</div>
     </div>
     <form id="chat-form">
       <div class="form-group">
@@ -231,16 +189,51 @@ footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; mar
 </div>
 <script>
 "use strict";
+
+/** Sélecteur d'élément DOM utilitaire équivalent à document.querySelector */
 const $ = (s) => document.querySelector(s);
+
+// Jeton JWT d'authentification conservé dans la session du navigateur
 let token = sessionStorage.getItem("gb_token") || "";
-let selectedTheme = { nom: "", icone: "" };
+
+// Suivi en temps réel du quota journalier de l'utilisateur
 let userQuota = { remaining: 10, totalToday: 0, max: 10 };
 
+/** Sécurité d'affichage : retire les symboles décoratifs issus de l'IA ou de l'historique. */
+function sanitizeResponseText(text) {
+  if (typeof text !== "string") return "";
+  return text
+    .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u2600-\u27BF\uFE0E\uFE0F\u200D\u20E3\uE000-\uF8FF]/gu, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/^\s*\*+\s+/gm, "- ")
+    .replace(/^\s*(?:-{3,}|={3,})\s*$/gm, "")
+    .replace(/\*/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/`+/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Met à jour le message d'état et le style d'un élément HTML.
+ * @param {HTMLElement} el - Élément cible où afficher le message.
+ * @param {string} msg - Texte du message.
+ * @param {'ok'|'info'|'error'} mode - Style du message (vert, bleu ou rouge).
+ */
 function setStatus(el, msg, mode) {
   mode = mode || "error";
   el.textContent = msg;
   el.className = "status" + (mode === "ok" ? " ok" : mode === "info" ? " info" : "");
 }
+
+/**
+ * Enveloppe de l'API Fetch native pour communiquer avec le backend FastAPI.
+ * Injecte automatiquement le jeton JWT et gère les erreurs HTTP.
+ * @param {string} path - URL ou route d'API (ex: '/api/chat').
+ * @param {RequestInit} [options] - Options de la requête HTTP.
+ * @returns {Promise<any>} Données JSON retournées par le serveur.
+ */
 async function api(path, options) {
   options = options || {};
   const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
@@ -250,63 +243,11 @@ async function api(path, options) {
   if (!response.ok) throw new Error(data.detail || data.message || "Erreur HTTP " + response.status);
   return data;
 }
-async function loadThemes() {
-  try { const data = await api("/api/thematiques"); renderThemes(data.thematiques || []); } catch (_) {}
-}
-function renderThemes(themes) {
-  const grid = $("#themes-grid");
-  grid.innerHTML = "";
-  themes.forEach(function(t) {
-    const card = document.createElement("div");
-    card.className = "theme-card" + (selectedTheme.nom === t.nom ? " selected" : "");
-    card.dataset.nom = t.nom;
-    card.dataset.icone = t.icone || "📋";
-    card.innerHTML = '<span class="theme-icon">' + (t.icone || "📋") + '</span><span class="theme-nom">' + t.nom + '</span>';
-    card.addEventListener("click", function() { selectTheme(t.nom, t.icone || "📋", card); });
-    grid.appendChild(card);
-  });
-}
-function selectTheme(nom, icone, cardEl) {
-  document.querySelectorAll(".theme-card").forEach(function(c) { c.classList.remove("selected"); });
-  if (selectedTheme.nom === nom) {
-    selectedTheme = { nom: "", icone: "" };
-    updateThemeBadge();
-    setStatus($("#theme-status"), "Thématique désélectionnée.", "info");
-    return;
-  }
-  if (cardEl) cardEl.classList.add("selected");
-  selectedTheme = { nom: nom, icone: icone };
-  updateThemeBadge();
-  setStatus($("#theme-status"), "Thématique : " + nom, "ok");
-  $("#theme-custom-input").value = "";
-}
-function updateThemeBadge() {
-  if (selectedTheme.nom) {
-    $("#theme-active-icon").textContent = selectedTheme.icone;
-    $("#theme-active-nom").textContent = selectedTheme.nom;
-    $("#theme-active").classList.remove("hidden");
-  } else {
-    $("#theme-active").classList.add("hidden");
-  }
-}
-$("#clear-theme").addEventListener("click", function() {
-  selectedTheme = { nom: "", icone: "" };
-  document.querySelectorAll(".theme-card").forEach(function(c) { c.classList.remove("selected"); });
-  updateThemeBadge();
-  setStatus($("#theme-status"), "Aucune thématique sélectionnée.", "info");
-});
-$("#theme-custom-btn").addEventListener("click", async function() {
-  const val = $("#theme-custom-input").value.trim();
-  if (!val) { setStatus($("#theme-status"), "Saisissez un nom de thématique."); return; }
-  document.querySelectorAll(".theme-card").forEach(function(c) { c.classList.remove("selected"); });
-  selectedTheme = { nom: val, icone: "📋" };
-  updateThemeBadge();
-  setStatus($("#theme-status"), "Thématique appliquée : " + val, "ok");
-  if (token) {
-    try { await api("/api/thematiques", { method: "POST", body: JSON.stringify({ nom: val, icone: "📋" }) }); await loadThemes(); }
-    catch (e) { }
-  }
-});
+
+/**
+ * Affiche le formulaire d'inscription ou de connexion.
+ * @param {'register'|'login'} mode - Formulaire à afficher.
+ */
 function showAuthForm(mode) {
   $("#register-form").classList.toggle("hidden", mode !== "register");
   $("#login-form").classList.toggle("hidden", mode !== "login");
@@ -314,6 +255,11 @@ function showAuthForm(mode) {
   if (mode === "register") $("#show-register").classList.add("active");
   if (mode === "login") $("#show-login").classList.add("active");
 }
+
+/**
+ * Met à jour l'interface de compte avec les informations de session et le quota journalier.
+ * @param {object|string} info - Objet profil reçu de /api/auth/me ou nom de l'utilisateur.
+ */
 function updateSession(info) {
   const name = (typeof info === "object" ? info.nom : info) || "";
   if (typeof info === "object" && typeof info.questions_remaining === "number") {
@@ -335,87 +281,149 @@ function updateSession(info) {
     $("#account-label").textContent = "Connectez-vous pour accéder au conseiller médical (limité à 10 questions/jour).";
   }
 }
+
+// Gestion des boutons d'onglets de connexion / inscription
 $("#show-register").addEventListener("click", function() { showAuthForm("register"); });
 $("#show-login").addEventListener("click", function() { showAuthForm("login"); });
-$("#logout").addEventListener("click", function() { token = ""; sessionStorage.removeItem("gb_token"); updateSession(); setStatus($("#auth-status"), "Vous êtes déconnecté.", "ok"); });
+
+// Déconnexion de l'utilisateur
+$("#logout").addEventListener("click", function() {
+  token = "";
+  sessionStorage.removeItem("gb_token");
+  updateSession();
+  setStatus($("#auth-status"), "Vous êtes déconnecté.", "ok");
+});
+
+// Soumission du formulaire d'inscription
 $("#register-form").addEventListener("submit", async function(e) {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.currentTarget).entries());
   setStatus($("#auth-status"), "Création du compte…", "info");
   try {
     const data = await api("/api/auth/inscription", { method: "POST", body: JSON.stringify(body) });
-    token = data.access_token; sessionStorage.setItem("gb_token", token);
-    updateSession(); setStatus($("#auth-status"), data.message || "Compte créé.", "ok");
+    token = data.access_token;
+    sessionStorage.setItem("gb_token", token);
+    updateSession();
+    setStatus($("#auth-status"), data.message || "Compte créé.", "ok");
     await loadMe();
   } catch (err) { setStatus($("#auth-status"), err.message); }
 });
+
+// Soumission du formulaire de connexion
 $("#login-form").addEventListener("submit", async function(e) {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.currentTarget).entries());
   setStatus($("#auth-status"), "Connexion…", "info");
   try {
     const data = await api("/api/auth/connexion", { method: "POST", body: JSON.stringify(body) });
-    token = data.access_token; sessionStorage.setItem("gb_token", token);
-    updateSession(); setStatus($("#auth-status"), data.message || "Connexion réussie.", "ok");
-    await loadMe(); await loadHistory();
+    token = data.access_token;
+    sessionStorage.setItem("gb_token", token);
+    updateSession();
+    setStatus($("#auth-status"), data.message || "Connexion réussie.", "ok");
+    await loadMe();
+    await loadHistory();
   } catch (err) { setStatus($("#auth-status"), err.message); }
 });
+
+/** Charge le profil et les quotas de l'utilisateur connecté via /api/auth/me. */
 async function loadMe() {
   if (!token) return;
-  try { const me = await api("/api/auth/me"); updateSession(me); }
-  catch (_) { token = ""; sessionStorage.removeItem("gb_token"); updateSession(); }
+  try {
+    const me = await api("/api/auth/me");
+    updateSession(me);
+  } catch (_) {
+    token = "";
+    sessionStorage.removeItem("gb_token");
+    updateSession();
+  }
 }
+
+/**
+ * Insère un message dans la boîte de discussion du chat.
+ * @param {'user'|'assistant'} role - Émetteur du message.
+ * @param {string} content - Texte du message.
+ * @param {string} [themLabel] - Étiquette de thématique associée.
+ */
 function addMessage(role, content, themLabel) {
   const node = document.createElement("div");
   node.className = "msg " + (role === "user" ? "user" : "assistant");
-  node.textContent = content;
-  if (themLabel) { const meta = document.createElement("div"); meta.className = "msg-meta"; meta.textContent = themLabel; node.appendChild(meta); }
+  node.textContent = sanitizeResponseText(content);
+  if (themLabel) {
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    meta.textContent = themLabel;
+    node.appendChild(meta);
+  }
   $("#chatlog").appendChild(node);
   $("#chatlog").scrollTop = $("#chatlog").scrollHeight;
 }
+
+/** Affiche la bulle animée d'attente (indicateur de frappe). */
 function showTyping() {
   const el = document.createElement("div");
-  el.className = "msg assistant typing"; el.id = "typing-indicator";
+  el.className = "msg assistant typing";
+  el.id = "typing-indicator";
   el.innerHTML = "<span></span><span></span><span></span>";
-  $("#chatlog").appendChild(el); $("#chatlog").scrollTop = $("#chatlog").scrollHeight;
+  $("#chatlog").appendChild(el);
+  $("#chatlog").scrollTop = $("#chatlog").scrollHeight;
 }
-function hideTyping() { const el = $("#typing-indicator"); if (el) el.remove(); }
+
+/** Masque la bulle animée d'attente. */
+function hideTyping() {
+  const el = $("#typing-indicator");
+  if (el) el.remove();
+}
+
+/** Récupère et affiche les 30 derniers messages de l'utilisateur connecté. */
 async function loadHistory() {
   if (!token) return;
   try {
     const data = await api("/api/chat/historique");
-    (data.messages || []).forEach(function(item) { addMessage(item.role, item.content, item.thematique ? "[" + item.thematique + "]" : ""); });
+    (data.messages || []).forEach(function(item) {
+      addMessage(item.role, item.content, "");
+    });
   } catch (_) {}
 }
+
+// Gestionnaire d'envoi d'une question dans le chat
 $("#chat-form").addEventListener("submit", async function(e) {
   e.preventDefault();
-  if (!token) { setStatus($("#chat-status"), "Connectez-vous avant d'envoyer une question."); return; }
+  if (!token) {
+    setStatus($("#chat-status"), "Connectez-vous avant d'envoyer une question.");
+    return;
+  }
   const question = $("#question").value.trim();
   if (!question) return;
-  const themLabel = selectedTheme.nom ? "[" + selectedTheme.nom + "]" : "";
-  addMessage("user", question, themLabel);
+
+  addMessage("user", question, "");
   $("#question").value = "";
   $("#send-button").disabled = true;
   $("#send-button").innerHTML = '<span class="spinner"></span>En cours…';
   setStatus($("#chat-status"), "", "info");
   showTyping();
+
   try {
     const payload = { question: question };
-    if (selectedTheme.nom) payload.thematique = selectedTheme.nom;
     const data = await api("/api/chat", { method: "POST", body: JSON.stringify(payload) });
     hideTyping();
-    addMessage("assistant", data.answer || "Aucune réponse reçue.", themLabel);
+    addMessage("assistant", data.answer || "Aucune réponse reçue.", "");
     if (data.questions_remaining !== undefined) {
       setStatus($("#chat-status"), `Réponse reçue (${data.questions_remaining} question(s) restante(s) aujourd'hui).`, "ok");
       await loadMe();
     } else {
       setStatus($("#chat-status"), "Réponse reçue.", "ok");
     }
-  } catch (err) { hideTyping(); setStatus($("#chat-status"), err.message); }
-  finally { $("#send-button").disabled = false; $("#send-button").textContent = "Envoyer ma question"; }
+  } catch (err) {
+    hideTyping();
+    setStatus($("#chat-status"), err.message);
+  } finally {
+    $("#send-button").disabled = false;
+    $("#send-button").textContent = "Envoyer ma question";
+  }
 });
+
+// Initialisation au chargement de la page
 (async function() {
-  await loadThemes();
   try { await api("/api/health"); }
   catch (_) { setStatus($("#chat-status"), "Serveur non joignable. Lancez uvicorn depuis le dossier du projet."); }
   await loadMe();
