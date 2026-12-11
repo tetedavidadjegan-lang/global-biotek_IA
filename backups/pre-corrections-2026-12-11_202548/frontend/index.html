@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Biotek – Assistant Médical IA</title>
+<meta name="description" content="Conseiller d'information médicale générale de Global Biotek. Posez vos questions de santé en toute confidentialité.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: linear-gradient(135deg, #0f1c2e 0%, #162338 40%, #0d2233 100%);
+  min-height: 100vh; color: #e2e8f0; line-height: 1.6;
+}
+.shell { max-width: 1060px; margin: 0 auto; padding: 28px 20px 60px; }
+header {
+  background: linear-gradient(135deg, rgba(14,98,88,0.85) 0%, rgba(12,75,67,0.9) 100%);
+  border: 1px solid rgba(16,185,143,0.25); border-radius: 24px;
+  padding: 32px 36px; margin-bottom: 24px; backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  position: relative; overflow: hidden;
+}
+header::before {
+  content: ''; position: absolute; top: -60px; right: -60px;
+  width: 220px; height: 220px;
+  background: radial-gradient(circle, rgba(16,185,143,0.15) 0%, transparent 70%);
+  border-radius: 50%;
+}
+.header-inner { position: relative; z-index: 1; }
+header h1 { font-size: clamp(1.5rem,3.5vw,2.1rem); font-weight: 700; color: #fff; letter-spacing: -0.02em; margin-bottom: 6px; }
+header h1 span { color: #4ade80; }
+header p { color: rgba(255,255,255,0.75); font-size: .95rem; }
+.panel {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px; padding: 28px; margin-bottom: 20px;
+  backdrop-filter: blur(8px); box-shadow: 0 4px 24px rgba(0,0,0,0.2);
+}
+.panel h2 {
+  font-size: 1.05rem; font-weight: 600; color: #94d9c4;
+  text-transform: uppercase; letter-spacing: .07em;
+  margin-bottom: 18px; display: flex; align-items: center; gap: 8px;
+}
+.panel h2::before { content: ''; display: inline-block; width: 4px; height: 18px; background: linear-gradient(to bottom, #10b981, #4ade80); border-radius: 2px; }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+label { display: block; font-size: .875rem; color: #94a3b8; font-weight: 500; margin-bottom: 6px; }
+input, textarea {
+  font: inherit; width: 100%; padding: 12px 16px;
+  background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px; color: #e2e8f0; font-size: .95rem; outline: none;
+  transition: border-color .2s, box-shadow .2s, background .2s;
+}
+input::placeholder, textarea::placeholder { color: rgba(255,255,255,0.3); }
+input:focus, textarea:focus { border-color: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.18); background: rgba(255,255,255,0.1); }
+.form-group { margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 14px; }
+textarea { min-height: 96px; resize: vertical; }
+button { font: inherit; cursor: pointer; border: none; border-radius: 12px; padding: 12px 22px; font-weight: 600; font-size: .9rem; transition: all .2s; letter-spacing: .02em; }
+.btn-primary { background: linear-gradient(135deg, #10b981, #059669); color: #fff; box-shadow: 0 4px 14px rgba(16,185,129,0.35); width: 100%; }
+.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(16,185,129,0.45); }
+.btn-primary:active { transform: translateY(0); }
+.btn-primary:disabled { opacity: .5; cursor: wait; transform: none; }
+.btn-secondary { background: rgba(255,255,255,0.08); color: #94d9c4; border: 1px solid rgba(16,185,143,0.25); }
+.btn-secondary:hover { background: rgba(16,185,143,0.15); border-color: rgba(16,185,143,0.5); }
+.btn-secondary.active { background: rgba(16,185,143,0.2); border-color: #10b981; color: #4ade80; }
+.btn-danger { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
+.btn-danger:hover { background: rgba(239,68,68,0.2); }
+.status { min-height: 22px; font-size: .875rem; margin: 8px 0; color: #f87171; transition: color .3s; }
+.status.ok { color: #4ade80; }
+.status.info { color: #60a5fa; }
+.themes-hint { font-size: .875rem; color: #94a3b8; margin-bottom: 14px; }
+.divider { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 18px 0; }
+#chatlog {
+  display: flex; flex-direction: column; gap: 14px;
+  min-height: 200px; max-height: 50vh; overflow-y: auto;
+  padding: 6px 4px; margin-bottom: 16px; scroll-behavior: smooth;
+}
+#chatlog::-webkit-scrollbar { width: 5px; }
+#chatlog::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 3px; }
+#chatlog::-webkit-scrollbar-thumb { background: rgba(16,185,143,0.3); border-radius: 3px; }
+.msg { padding: 14px 18px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: .94rem; max-width: 88%; animation: fadeUp .28s ease; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.msg.user { background: linear-gradient(135deg, rgba(16,185,143,0.2), rgba(5,150,105,0.15)); border: 1px solid rgba(16,185,143,0.25); align-self: flex-end; border-bottom-right-radius: 4px; }
+.msg.assistant { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); align-self: flex-start; border-bottom-left-radius: 4px; }
+.msg-meta { font-size: .72rem; color: #64748b; margin-top: 5px; }
+.msg.user .msg-meta { text-align: right; }
+.notice { border-left: 3px solid #d97706; background: rgba(217,119,6,0.1); padding: 12px 16px; border-radius: 0 10px 10px 0; margin-top: 14px; font-size: .875rem; color: #fbbf24; }
+footer { text-align: center; color: rgba(255,255,255,0.3); font-size: .8rem; margin-top: 24px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.07); }
+.hidden { display: none !important; }
+.small { font-size: .875rem; color: #64748b; margin-top: 6px; }
+.mt-8 { margin-top: 8px; }
+.quota-pill {
+  display: inline-block;
+  background: rgba(16,185,143,0.15);
+  border: 1px solid rgba(16,185,143,0.3);
+  color: #4ade80;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: .8rem;
+  margin-top: 6px;
+  font-weight: 500;
+}
+.quota-pill.limit {
+  background: rgba(239,68,68,0.15);
+  border-color: rgba(239,68,68,0.3);
+  color: #f87171;
+}
+.typing { display: flex; gap: 5px; align-items: center; padding: 14px 18px; }
+.typing span { width: 8px; height: 8px; background: #10b981; border-radius: 50%; animation: bounce 1.2s infinite; display: block; }
+.typing span:nth-child(2) { animation-delay: .2s; }
+.typing span:nth-child(3) { animation-delay: .4s; }
+@keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .5; } 40% { transform: translateY(-6px); opacity: 1; } }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="header-inner">
+      <h1>Global Biotek – <span>Assistant Médical IA</span></h1>
+      <p>Assistant d'information générale sur la santé &middot; Réponses en français &middot; Confidentiel (limité à 10 questions/jour)</p>
+    </div>
+  </header>
+
+  <div class="panel">
+    <h2>Votre compte</h2>
+    <div class="tabs">
+      <button type="button" class="btn-secondary" id="show-register">Créer un compte</button>
+      <button type="button" class="btn-secondary" id="show-login">Se connecter</button>
+      <button type="button" class="btn-danger hidden" id="logout">Se déconnecter</button>
+    </div>
+    <form id="register-form" class="hidden">
+      <div class="grid">
+        <div class="form-group">
+          <label for="reg-nom">Nom complet</label>
+          <input id="reg-nom" name="nom" required minlength="2" maxlength="80" autocomplete="name" placeholder="Jean Dupont">
+        </div>
+        <div class="form-group">
+          <label for="reg-tel">Téléphone</label>
+          <input id="reg-tel" name="telephone" required minlength="6" maxlength="24" autocomplete="tel" placeholder="+33 6 00 00 00 00">
+        </div>
+        <div class="form-group">
+          <label for="reg-pwd">Mot de passe (8 car. minimum)</label>
+          <input id="reg-pwd" name="mot_de_passe" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="••••••••">
+        </div>
+      </div>
+      <button type="submit" class="btn-primary">Créer mon compte</button>
+    </form>
+    <form id="login-form" class="hidden">
+      <div class="grid">
+        <div class="form-group">
+          <label for="log-tel">Téléphone</label>
+          <input id="log-tel" name="telephone" required minlength="6" maxlength="24" autocomplete="tel" placeholder="+33 6 00 00 00 00">
+        </div>
+        <div class="form-group">
+          <label for="log-pwd">Mot de passe</label>
+          <input id="log-pwd" name="mot_de_passe" type="password" required minlength="8" maxlength="128" autocomplete="current-password" placeholder="••••••••">
+        </div>
+      </div>
+      <button type="submit" class="btn-primary">Se connecter</button>
+    </form>
+    <p id="auth-status" class="status" role="status"></p>
+    <p class="small" id="account-label">Connectez-vous pour accéder au conseiller médical.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Posez votre question</h2>
+    <div id="chatlog" aria-live="polite">
+      <div class="msg assistant">Bonjour ! Posez-moi une question concernant la médecine ou la santé. Je fournis des informations générales et ne remplace pas un professionnel de santé. (Limite : 10 questions/jour)</div>
+    </div>
+    <form id="chat-form">
+      <div class="form-group">
+        <textarea id="question" placeholder="Écrivez votre question ici…" maxlength="4000" required></textarea>
+      </div>
+      <button id="send-button" type="submit" class="btn-primary">Envoyer ma question</button>
+    </form>
+    <p id="chat-status" class="status" role="status"></p>
+    <div class="notice">
+      <strong>Important :</strong> ce service fournit des informations générales et ne remplace pas un médecin.
+      En cas d'urgence (douleur thoracique, difficulté à respirer, perte de connaissance, signes d'AVC),
+      contactez immédiatement les services d'urgence locaux ou le centre de santé le plus proche.
+    </div>
+  </div>
+
+  <footer>Global Biotek &mdash; Prototype éducatif &mdash; Limite de 10 questions par utilisateur et par jour.</footer>
+</div>
+<script>
+"use strict";
+
+/** Sélecteur d'élément DOM utilitaire équivalent à document.querySelector */
+const $ = (s) => document.querySelector(s);
+
+// Jeton JWT d'authentification conservé dans la session du navigateur
+let token = sessionStorage.getItem("gb_token") || "";
+
+// Suivi en temps réel du quota journalier de l'utilisateur
+let userQuota = { remaining: 10, totalToday: 0, max: 10 };
+
+/** Sécurité d'affichage : retire les symboles décoratifs issus de l'IA ou de l'historique. */
+function sanitizeResponseText(text) {
+  if (typeof text !== "string") return "";
+  return text
+    .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u2600-\u27BF\uFE0E\uFE0F\u200D\u20E3\uE000-\uF8FF]/gu, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/^\s*\*+\s+/gm, "- ")
+    .replace(/^\s*(?:-{3,}|={3,})\s*$/gm, "")
+    .replace(/\*/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/`+/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Met à jour le message d'état et le style d'un élément HTML.
+ * @param {HTMLElement} el - Élément cible où afficher le message.
+ * @param {string} msg - Texte du message.
+ * @param {'ok'|'info'|'error'} mode - Style du message (vert, bleu ou rouge).
+ */
+function setStatus(el, msg, mode) {
+  mode = mode || "error";
+  el.textContent = msg;
+  el.className = "status" + (mode === "ok" ? " ok" : mode === "info" ? " info" : "");
+}
+
+/**
+ * Enveloppe de l'API Fetch native pour communiquer avec le backend FastAPI.
+ * Injecte automatiquement le jeton JWT et gère les erreurs HTTP.
+ * @param {string} path - URL ou route d'API (ex: '/api/chat').
+ * @param {RequestInit} [options] - Options de la requête HTTP.
+ * @returns {Promise<any>} Données JSON retournées par le serveur.
+ */
+async function api(path, options) {
+  options = options || {};
+  const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+  if (token) headers.Authorization = "Bearer " + token;
+  const response = await fetch(path, Object.assign({}, options, { headers }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail || data.message || "Erreur HTTP " + response.status);
+  return data;
+}
+
+/**
+ * Affiche le formulaire d'inscription ou de connexion.
+ * @param {'register'|'login'} mode - Formulaire à afficher.
+ */
+function showAuthForm(mode) {
+  $("#register-form").classList.toggle("hidden", mode !== "register");
+  $("#login-form").classList.toggle("hidden", mode !== "login");
+  document.querySelectorAll(".tabs .btn-secondary").forEach(function(b) { b.classList.remove("active"); });
+  if (mode === "register") $("#show-register").classList.add("active");
+  if (mode === "login") $("#show-login").classList.add("active");
+}
+
+/**
+ * Met à jour l'interface de compte avec les informations de session et le quota journalier.
+ * @param {object|string} info - Objet profil reçu de /api/auth/me ou nom de l'utilisateur.
+ */
+function updateSession(info) {
+  const name = (typeof info === "object" ? info.nom : info) || "";
+  if (typeof info === "object" && typeof info.questions_remaining === "number") {
+    userQuota.remaining = info.questions_remaining;
+    userQuota.totalToday = info.questions_today;
+    userQuota.max = info.max_questions_per_day || 10;
+  }
+  const loggedIn = Boolean(token);
+  $("#logout").classList.toggle("hidden", !loggedIn);
+  $("#show-register").classList.toggle("hidden", loggedIn);
+  $("#show-login").classList.toggle("hidden", loggedIn);
+  $("#register-form").classList.add("hidden");
+  $("#login-form").classList.add("hidden");
+  if (loggedIn) {
+    let label = "Connecté" + (name ? " : " + name : "");
+    label += ` • Quota : ${userQuota.totalToday}/${userQuota.max} question(s) aujourd'hui (${userQuota.remaining} restante(s))`;
+    $("#account-label").textContent = label;
+  } else {
+    $("#account-label").textContent = "Connectez-vous pour accéder au conseiller médical (limité à 10 questions/jour).";
+  }
+}
+
+// Gestion des boutons d'onglets de connexion / inscription
+$("#show-register").addEventListener("click", function() { showAuthForm("register"); });
+$("#show-login").addEventListener("click", function() { showAuthForm("login"); });
+
+// Déconnexion de l'utilisateur
+$("#logout").addEventListener("click", function() {
+  token = "";
+  sessionStorage.removeItem("gb_token");
+  updateSession();
+  setStatus($("#auth-status"), "Vous êtes déconnecté.", "ok");
+});
+
+// Soumission du formulaire d'inscription
+$("#register-form").addEventListener("submit", async function(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.currentTarget).entries());
+  setStatus($("#auth-status"), "Création du compte…", "info");
+  try {
+    const data = await api("/api/auth/inscription", { method: "POST", body: JSON.stringify(body) });
+    token = data.access_token;
+    sessionStorage.setItem("gb_token", token);
+    updateSession();
+    setStatus($("#auth-status"), data.message || "Compte créé.", "ok");
+    await loadMe();
+  } catch (err) { setStatus($("#auth-status"), err.message); }
+});
+
+// Soumission du formulaire de connexion
+$("#login-form").addEventListener("submit", async function(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.currentTarget).entries());
+  setStatus($("#auth-status"), "Connexion…", "info");
+  try {
+    const data = await api("/api/auth/connexion", { method: "POST", body: JSON.stringify(body) });
+    token = data.access_token;
+    sessionStorage.setItem("gb_token", token);
+    updateSession();
+    setStatus($("#auth-status"), data.message || "Connexion réussie.", "ok");
+    await loadMe();
+    await loadHistory();
+  } catch (err) { setStatus($("#auth-status"), err.message); }
+});
+
+/** Charge le profil et les quotas de l'utilisateur connecté via /api/auth/me. */
+async function loadMe() {
+  if (!token) return;
+  try {
+    const me = await api("/api/auth/me");
+    updateSession(me);
+  } catch (_) {
+    token = "";
+    sessionStorage.removeItem("gb_token");
+    updateSession();
+  }
+}
+
+/**
+ * Insère un message dans la boîte de discussion du chat.
+ * @param {'user'|'assistant'} role - Émetteur du message.
+ * @param {string} content - Texte du message.
+ * @param {string} [themLabel] - Étiquette de thématique associée.
+ */
+function addMessage(role, content, themLabel) {
+  const node = document.createElement("div");
+  node.className = "msg " + (role === "user" ? "user" : "assistant");
+  node.textContent = sanitizeResponseText(content);
+  if (themLabel) {
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    meta.textContent = themLabel;
+    node.appendChild(meta);
+  }
+  $("#chatlog").appendChild(node);
+  $("#chatlog").scrollTop = $("#chatlog").scrollHeight;
+}
+
+/** Affiche la bulle animée d'attente (indicateur de frappe). */
+function showTyping() {
+  const el = document.createElement("div");
+  el.className = "msg assistant typing";
+  el.id = "typing-indicator";
+  el.innerHTML = "<span></span><span></span><span></span>";
+  $("#chatlog").appendChild(el);
+  $("#chatlog").scrollTop = $("#chatlog").scrollHeight;
+}
+
+/** Masque la bulle animée d'attente. */
+function hideTyping() {
+  const el = $("#typing-indicator");
+  if (el) el.remove();
+}
+
+/** Récupère et affiche les 30 derniers messages de l'utilisateur connecté. */
+async function loadHistory() {
+  if (!token) return;
+  try {
+    const data = await api("/api/chat/historique");
+    (data.messages || []).forEach(function(item) {
+      addMessage(item.role, item.content, "");
+    });
+  } catch (_) {}
+}
+
+// Gestionnaire d'envoi d'une question dans le chat
+$("#chat-form").addEventListener("submit", async function(e) {
+  e.preventDefault();
+  if (!token) {
+    setStatus($("#chat-status"), "Connectez-vous avant d'envoyer une question.");
+    return;
+  }
+  const question = $("#question").value.trim();
+  if (!question) return;
+
+  addMessage("user", question, "");
+  $("#question").value = "";
+  $("#send-button").disabled = true;
+  $("#send-button").innerHTML = '<span class="spinner"></span>En cours…';
+  setStatus($("#chat-status"), "", "info");
+  showTyping();
+
+  try {
+    const payload = { question: question };
+    const data = await api("/api/chat", { method: "POST", body: JSON.stringify(payload) });
+    hideTyping();
+    addMessage("assistant", data.answer || "Aucune réponse reçue.", "");
+    if (data.questions_remaining !== undefined) {
+      setStatus($("#chat-status"), `Réponse reçue (${data.questions_remaining} question(s) restante(s) aujourd'hui).`, "ok");
+      await loadMe();
+    } else {
+      setStatus($("#chat-status"), "Réponse reçue.", "ok");
+    }
+  } catch (err) {
+    hideTyping();
+    setStatus($("#chat-status"), err.message);
+  } finally {
+    $("#send-button").disabled = false;
+    $("#send-button").textContent = "Envoyer ma question";
+  }
+});
+
+// Initialisation au chargement de la page
+(async function() {
+  try { await api("/api/health"); }
+  catch (_) { setStatus($("#chat-status"), "Serveur non joignable. Lancez uvicorn depuis le dossier du projet."); }
+  await loadMe();
+  if (token) await loadHistory();
+})();
+</script>
+</body>
+</html>

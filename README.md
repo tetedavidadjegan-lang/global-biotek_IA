@@ -25,6 +25,16 @@ Copy-Item .env.example .env
 
 Ouvrez `.env` et renseignez `AI_API_KEY`, `AI_BASE_URL` et `AI_MODEL` selon le fournisseur d'IA choisi. Gardez la clé secrète : ne la mettez jamais dans le code du navigateur et ne la publiez pas sur GitHub.
 
+Générez une clé JWT indépendante avec :
+
+```powershell
+py -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Ajoutez la valeur dans `.env` sous `SECRET_KEY`. Le serveur refuse de démarrer si cette variable est absente ou fait moins de 32 caractères.
+
+La clé API réellement exposée par une ancienne configuration doit être révoquée et remplacée par le propriétaire du fournisseur. Le nouveau secret ne doit jamais être ajouté à `.env.example`, à la documentation ou au dépôt Git.
+
 ## 2. Démarrer
 ```powershell
 uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
@@ -48,6 +58,12 @@ Documentation de l'API : http://127.0.0.1:8000/docs
 - `.env.example` : exemple de configuration sans secrets.
 - `data/` : la base SQLite sera créée automatiquement au démarrage.
 - `tests/test_security.py` : test simple du hachage de mot de passe.
+
+## Quota et serveur actif
+- Le serveur de référence est FastAPI dans `backend/main.py`, lancé avec Uvicorn.
+- Le quota journalier est de 10 questions par utilisateur authentifié, sur des journées UTC.
+- Les questions hors sujet, les urgences et les erreurs du fournisseur comptent comme une tentative utilisateur déjà enregistrée. Une nouvelle tentative constitue une nouvelle question ; aucune nouvelle tentative automatique ne double le comptage.
+- `backend/server.js` est conservé uniquement comme ancien serveur Node.js de repli. Il n'est pas utilisé par le démarrage FastAPI ni configuré pour le déploiement. Ne l'utilisez pas pour des comptes ou des conversations tant qu'il n'est pas connecté à la base SQLite et à l'authentification FastAPI.
 
 ## Limites et mise en production
 Le projet est un socle de départ, pas un système médical certifié. Avant une mise en production : HTTPS, politique de confidentialité, validation juridique locale, limitation de débit, gestion des comptes et des sessions renforcée, sauvegardes, surveillance, tests de sécurité et validation clinique par des professionnels. Ne publiez pas la base SQLite contenant les comptes.

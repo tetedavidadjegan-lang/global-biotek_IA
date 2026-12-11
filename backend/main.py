@@ -9,6 +9,7 @@ Ce fichier gère l'API REST complète :
 """
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -21,6 +22,7 @@ from backend.security import hash_password, verify_password, create_access_token
 from backend.ai_service import (
     MEDICAL_REFUSAL,
     answer_question,
+    detect_medical_emergency,
     is_medical_question,
     sanitize_ai_response,
 )
@@ -38,9 +40,9 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 # Instanciation de l'application FastAPI
 app = FastAPI(
-    title=os.getenv("APP_NAME", "Conseiller IA Médical Global Biotek"),
+    title=os.getenv("APP_NAME", "Global Biotek – Assistant Médical IA"),
     version="1.0.0",
-    description="API de démonstration du conseiller d'information générale en santé."
+    description="Assistant exclusivement spécialisé dans l'information, l'éducation et l'orientation médicales."
 )
 
 # Limite journalière de questions posées par utilisateur (défaut : 10)
@@ -102,8 +104,8 @@ def init_db() -> None:
             is_default INTEGER NOT NULL DEFAULT 1
         )""")
 
-        # Les anciennes thématiques sont retirées définitivement.
-        conn.execute("DELETE FROM thematiques")
+        # Les anciennes thématiques restent conservées : aucune donnée ne doit être
+        # supprimée automatiquement lors de l'initialisation.
 
 # Initialisation de la base dès le chargement du module
 init_db()
@@ -176,10 +178,11 @@ def get_user_question_count_today(user_id: int) -> int:
     Retourne :
         int : Nombre total de messages avec role='user' enregistrés à la date du jour.
     """
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     with connect_db() as conn:
         row = conn.execute(
-            "SELECT COUNT(*) as total FROM messages WHERE user_id=? AND role='user' AND date(created_at) = date('now')",
-            (user_id,)
+            "SELECT COUNT(*) as total FROM messages WHERE user_id=? AND role='user' AND strftime('%Y-%m-%d', created_at)=?",
+            (user_id, today_utc)
         ).fetchone()
         return row["total"] if row else 0
 
@@ -254,6 +257,7 @@ def me(user=Depends(current_user)):
         "questions_today": count,
         "max_questions_per_day": MAX_QUESTIONS_PER_DAY,
         "questions_remaining": max(0, MAX_QUESTIONS_PER_DAY - count),
+        "timezone": "UTC",
     }
 
 
@@ -287,67 +291,79 @@ def history(user=Depends(current_user)):
 
 @app.post("/api/chat", summary="Envoi d'une question médicale et réponse de l'IA")
 async def chat(data: ChatIn, user=Depends(current_user)):
-    """Traite une question médicale : vérifie le quota journalier, appelle l'IA et sauvegarde l'échange."""
+    """Traite une question médicale :
+    - Vérifie le quota journalier de façon atomique (BEGIN IMMEDIATE) pour éviter les dépassements simultanés.
+    - Compte toutes les questions (y compris hors sujet) dans le quota pour éviter tout contournement.
+    - Traite les urgences médicales en priorité sans appel au modèle IA.
+    - Fuseau horaire : UTC. L'enregistrement UTC est utilisé par toutes les routes.
+    - Toute tentative validée consomme une question, y compris hors-sujet ou refusée.
+      Une erreur du fournisseur IA consomme aussi la question : une nouvelle tentative
+      doit utiliser une nouvelle requête utilisateur et ne doit pas être comptée deux fois.
+    """
     question = data.question.strip()
-    thematique = None
     if not question:
         raise HTTPException(status_code=422, detail="Écrivez une question.")
 
-    if not is_medical_question(question):
-        answer = MEDICAL_REFUSAL
-        if thematique:
-            thematique = None
-        with connect_db() as conn:
-            conn.execute("INSERT INTO messages(user_id, role, content) VALUES(?,?,?)",
-                         (user["id"], "user", question))
-            conn.execute("INSERT INTO messages(user_id, role, content) VALUES(?,?,?)",
-                         (user["id"], "assistant", answer))
-        count_today = get_user_question_count_today(user["id"])
-        return {
-            "answer": answer,
-            "thematique": None,
-            "questions_today": count_today,
-            "questions_remaining": max(0, MAX_QUESTIONS_PER_DAY - count_today),
-            "max_questions_per_day": MAX_QUESTIONS_PER_DAY,
-        }
+    # 1. Vérification atomique du quota et enregistrement de la question
+    conn = connect_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        row = conn.execute(
+            "SELECT COUNT(*) as total FROM messages WHERE user_id=? AND role='user' AND strftime('%Y-%m-%d', created_at)=?",
+            (user["id"], today_utc),
+        ).fetchone()
+        count_today = row["total"] if row else 0
+        if count_today >= MAX_QUESTIONS_PER_DAY:
+            conn.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=f"Limite atteinte : vous avez atteint le maximum de {MAX_QUESTIONS_PER_DAY} questions autorisées par jour. Revenez demain !",
+            )
 
-    # 1. Vérification stricte du quota (maximum 10 questions par jour)
-    count_today = get_user_question_count_today(user["id"])
-    if count_today >= MAX_QUESTIONS_PER_DAY:
-        raise HTTPException(
-            status_code=429,
-            detail=f"Limite atteinte : vous avez atteint le maximum de {MAX_QUESTIONS_PER_DAY} questions autorisées par jour. Revenez demain !",
-        )
-
-    # 2. Récupération des derniers messages pour donner du contexte à l'IA
-    with connect_db() as conn:
         rows = conn.execute(
             "SELECT role, content FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 8",
-            (user["id"],)
+            (user["id"],),
         ).fetchall()
-    history_items = [dict(row) for row in reversed(rows)]
+        history_items = [dict(r) for r in reversed(rows)]
 
-    # 3. Enregistrement de la question de l'utilisateur
-    with connect_db() as conn:
-        conn.execute("INSERT INTO messages(user_id, role, content, thematique) VALUES(?,?,?,?)",
-                     (user["id"], "user", question, thematique))
+        conn.execute(
+            "INSERT INTO messages(user_id, role, content, thematique) VALUES(?,?,?,?)",
+            (user["id"], "user", question, None),
+        )
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
-    # 4. Génération de la réponse via le service d'IA
-    answer = sanitize_ai_response(await answer_question(question, history_items, thematique=thematique))
+    # 2. Détection prioritaire des urgences (avant filtrage général et avant appel IA)
+    emergency_msg = detect_medical_emergency(question)
+    if emergency_msg:
+        answer = emergency_msg
+    elif not is_medical_question(question):
+        answer = MEDICAL_REFUSAL
+    else:
+        answer = sanitize_ai_response(await answer_question(question, history_items, thematique=None))
 
-    # 5. Enregistrement de la réponse de l'assistant
-    with connect_db() as conn:
-        conn.execute("INSERT INTO messages(user_id, role, content, thematique) VALUES(?,?,?,?)",
-                     (user["id"], "assistant", answer, thematique))
+    # 3. Enregistrement de la réponse de l'assistant
+    with connect_db() as conn_resp:
+        conn_resp.execute(
+            "INSERT INTO messages(user_id, role, content, thematique) VALUES(?,?,?,?)",
+            (user["id"], "assistant", answer, None),
+        )
 
-    # 6. Renvoi de la réponse avec le solde de questions actualisé
     new_count = count_today + 1
     return {
         "answer": answer,
-        "thematique": thematique,
+        "thematique": None,
         "questions_today": new_count,
         "questions_remaining": max(0, MAX_QUESTIONS_PER_DAY - new_count),
         "max_questions_per_day": MAX_QUESTIONS_PER_DAY,
+        "timezone": "UTC",
     }
 
 

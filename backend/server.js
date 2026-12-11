@@ -2,6 +2,14 @@
 // Installation : npm init -y && npm install express @anthropic-ai/sdk express-rate-limit
 // Lancement    : ANTHROPIC_API_KEY=votre_cle node backend/server.js
 
+// Ce serveur Node.js est conservé pour compatibilité historique, mais il n'est pas
+// le serveur de référence. FastAPI est la seule source de vérité pour l'authentification,
+// les quotas et les conversations. Il reste désactivé sauf activation explicite.
+if (process.env.ENABLE_LEGACY_NODE_SERVER !== "1") {
+  console.error("Serveur Node.js historique désactivé : utilisez FastAPI (backend/main.py).");
+  process.exit(0);
+}
+
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const Anthropic = require("@anthropic-ai/sdk");
@@ -30,7 +38,7 @@ const dailyLimiter = rateLimit({
 app.use("/chat", dailyLimiter);
 
 // Consignes d'orientation médicale imposées au modèle d'IA
-const SYSTEM_PROMPT = `Tu es le Conseiller IA Médical de Global Biotek.
+const SYSTEM_PROMPT = `Tu es « Global Biotek – Assistant Médical IA », un assistant exclusivement spécialisé dans l'information, l'éducation et l'orientation médicales.
 Tu aides les personnes à comprendre leurs symptômes et à s'orienter vers le bon soin.
 Périmètre exclusif :
 - Réponds uniquement aux questions de médecine générale, santé humaine, prévention, symptômes, maladies, anatomie, pédiatrie, santé de la femme, grossesse, nutrition, hygiène, santé mentale, médicaments, pharmacologie, examens médicaux, premiers secours et éducation sanitaire.

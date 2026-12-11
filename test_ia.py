@@ -31,7 +31,7 @@ def test_ia_connection() -> None:
     base = env.get("AI_BASE_URL", "").rstrip("/")
 
     print("--- Diagnostic Configuration IA ---")
-    print("Clé API : longueur", len(cle), "| commence par", cle[:7])
+    print("Clé API : configurée =", bool(cle), "| longueur =", len(cle))
     print("Modèle configuré :", repr(modele))
     print("URL de base :", repr(base))
     print("-----------------------------------")
